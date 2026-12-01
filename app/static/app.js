@@ -514,6 +514,72 @@ async function settingsScreen() {
         error.hidden = true; done.textContent = 'Saved';
       } catch (e) { fail(error, e); }
     } }, 'Save settings'), done)];
+
+  /* --- Updates --- */
+  const updateStatus = h('span', { class: 'muted', role: 'status' });
+  const updateBtn = h('button', { class: 'button', onclick: async () => {
+    updateBtn.disabled = true; updateStatus.textContent = 'Checking…';
+    try {
+      const r = await api('/updates/check');
+      if (r.error) { updateStatus.textContent = r.error; updateBtn.disabled = false; return; }
+      if (r.update_available) {
+        updateStatus.textContent = `Version ${r.latest} is available (you have ${r.current}).`;
+        updateBtn.replaceWith(h('div', { class: 'row' },
+          h('a', { class: 'button primary', href: r.download_url || r.release_url, target: '_blank', rel: 'noopener noreferrer' }, r.download_url ? 'Download update' : 'View release'),
+          h('a', { class: 'button', href: r.release_url, target: '_blank', rel: 'noopener noreferrer' }, 'Release notes')));
+      } else {
+        updateStatus.textContent = `You're on the latest version (${r.current}).`;
+      }
+    } catch (e) { updateStatus.textContent = e.message; updateBtn.disabled = false; }
+  } }, 'Check for updates');
+  const updatesCard = h('section', { class: 'card narrow' },
+    h('h2', {}, 'Updates'), h('p', {}, 'Check GitHub for a newer version of Transcribe.'),
+    h('div', { class: 'row' }, h('span', { class: 'muted' }, `Current version: ${'0.2.0'}`)),
+    h('div', { class: 'row' }, updateBtn, updateStatus));
+
+  /* --- Feedback --- */
+  const feedbackMsg = h('textarea', { rows: 4, placeholder: 'What do you like, what could be better, or any bugs you found?' });
+  const feedbackStatus = h('span', { class: 'muted', role: 'status' });
+  const feedbackBtn = h('button', { class: 'button', onclick: async () => {
+    const body = feedbackMsg.value.trim();
+    if (!body) { feedbackStatus.textContent = 'Please type something first.'; return; }
+    feedbackBtn.disabled = true; feedbackStatus.textContent = 'Sending…';
+    try {
+      await fetch('https://api.github.com/repos/MelekhYomi/transcribe/issues', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'User-Agent': 'Transcribe' },
+        body: JSON.stringify({ title: 'Feedback from Transcribe ' + '0.2.0', body }),
+      });
+      feedbackStatus.textContent = 'Thanks! Feedback sent to GitHub.';
+      feedbackMsg.value = '';
+    } catch (e) {
+      feedbackStatus.textContent = `Could not send: ${e.message}`;
+    } finally {
+      feedbackBtn.disabled = false;
+    }
+  } }, 'Send feedback');
+  const feedbackCard = h('section', { class: 'card narrow' },
+    h('h2', {}, 'Send feedback'), h('p', {}, 'Feedback goes as a GitHub issue so we can track and reply to it.'),
+    field('Your feedback', feedbackMsg),
+    h('div', { class: 'row' }, feedbackBtn, feedbackStatus));
+
+  return [title('Settings'), error,
+    h('section', { class: 'card narrow' }, h('h2', {}, 'Transcription (runs on this computer)'),
+      field('Run on', device), field('Names and special words, one per line', words)),
+    h('section', { class: 'card narrow' }, h('h2', {}, 'AI correction'), field('Spelling', spelling),
+      field('Where it runs', provider), field('Service address', url), field('Model name', model),
+      field('Account key (online only)', key), h('label', { class: 'inline' }, clear, 'Remove the saved key')),
+    updatesCard, feedbackCard,
+    h('div', { class: 'row' }, h('button', { class: 'primary', onclick: async () => {
+      try {
+        const r = await api('/settings', { method: 'PUT', json: { device: device.value, spelling: spelling.value,
+          words: words.value, ai_provider: provider.value, ai_url: url.value, ai_model: model.value,
+          ai_key: key.value, clear_key: clear.checked } });
+        key.value = ''; clear.checked = false;
+        key.placeholder = r.has_key ? 'Saved. Leave blank to keep it.' : '';
+        error.hidden = true; done.textContent = 'Saved';
+      } catch (e) { fail(error, e); }
+    } }, 'Save settings'), done)];
 }
 
 const SCREENS = { new: newScreen, library: libraryScreen, job: jobScreen, edit: editScreen, review: reviewScreen, export: exportScreen, search: searchScreen, settings: settingsScreen };

@@ -20,6 +20,7 @@ import documents
 import exporter
 import store
 import transcriber
+import config
 from config import data_dir, load_settings, save_settings
 
 STATIC = Path(__file__).parent / "static"
@@ -273,6 +274,34 @@ def put_settings():
     if not body.get("ai_key"):
         body.pop("ai_key", None)  # blank box means "keep the saved key"
     return jsonify(public_settings(save_settings(body)))
+
+
+@app.get("/api/updates/check")
+def check_updates():
+    """Check GitHub for a newer release than the running version."""
+    try:
+        url = f"https://api.github.com/repos/{config.GITHUB_REPO}/releases/latest"
+        req = urllib.request.Request(url, headers={"User-Agent": "Transcribe"})
+        with urllib.request.urlopen(req, timeout=10) as response:
+            data = json.load(response)
+        latest = data.get("tag_name", "").lstrip("v")
+        assets = data.get("assets", [])
+        download_url = None
+        for asset in assets:
+            name = asset.get("name", "").lower()
+            if name.endswith(".exe") and "setup" in name:
+                download_url = asset.get("browser_download_url")
+                break
+        return jsonify({
+            "current": config.APP_VERSION,
+            "latest": latest or config.APP_VERSION,
+            "update_available": latest and latest != config.APP_VERSION,
+            "download_url": download_url,
+            "release_url": data.get("html_url"),
+            "notes": data.get("body", ""),
+        })
+    except Exception as error:
+        return jsonify(error=f"Could not check for updates: {error}"), 502
 
 
 def free_port():

@@ -5,6 +5,9 @@ import sys
 import threading
 from pathlib import Path
 
+APP_VERSION = "0.2.0"
+GITHUB_REPO = "MelekhYomi/transcribe"
+
 _lock = threading.Lock()
 
 
