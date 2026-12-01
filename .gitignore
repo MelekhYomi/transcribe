@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+.venv/
+.env
+.buildenv/
+
+# Build artifacts
+dist/
+build/
+release/
+*.exe
+*.spec
+
+# Installer
+*.iss
+
+# App data (user-specific, created at runtime)
+data/
+*.log
+selftest.log
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo

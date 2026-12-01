@@ -1,0 +1,22 @@
+# Optional: builds the small installer on GitHub's Windows machines.
+name: Build installer
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: choco install innosetup -y --no-progress
+      - run: installer\build.bat
+        shell: cmd
+        env:
+          PY: python
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Transcribe-installer
+          path: release/*.exe
