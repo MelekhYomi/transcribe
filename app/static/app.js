@@ -482,7 +482,89 @@ async function searchScreen() {
     results];
 }
 
-/* 7. Settings */
+/* 7. Notes — AI-generated structured meeting notes */
+async function notesScreen(pid, number) {
+  const error = errorBox();
+  const meta = await api(`/projects/${pid}`);
+  const projectName = meta.name;
+  const notesStatus = h('span', { class: 'muted', role: 'status' });
+  const notesContainer = h('div', { id: 'notescontent' });
+
+  const generate = h('button', { class: 'button primary', onclick: async () => {
+    generate.disabled = true; notesStatus.textContent = 'Generating AI notes… this may take a minute.';
+    try {
+      const r = await api(`/projects/${pid}/versions/${number}/notes`, { method: 'POST' });
+      renderNotes(r.notes);
+      notesStatus.textContent = 'Notes generated.';
+      setTimeout(() => { notesStatus.textContent = ''; }, 2000);
+    } catch (e) { fail(error, e); notesStatus.textContent = ''; generate.disabled = false; }
+  } }, 'Generate AI notes');
+  const refresh = h('button', { class: 'button', onclick: async () => {
+    try {
+      const r = await api(`/projects/${pid}/versions/${number}/notes`);
+      renderNotes(r.notes);
+      notesStatus.textContent = 'Notes loaded.';
+      setTimeout(() => { notesStatus.textContent = ''; }, 2000);
+    } catch (e) {
+      if (e.message && e.message.includes('404')) {
+        notesContainer.replaceChildren(h('p', { class: 'muted' }, 'No notes yet. Click "Generate AI notes" to create them.'));
+      } else { fail(error, e); }
+    }
+  } }, 'Refresh');
+
+  function renderNotes(notes) {
+    notesContainer.replaceChildren();
+    if (notes.overview) {
+      notesContainer.append(h('div', { class: 'card' },
+        h('h2', {}, 'Overview'),
+        h('p', {}, notes.overview)));
+    }
+    if (notes.sections && notes.sections.length) {
+      const secCard = h('div', { class: 'card' }, h('h2', {}, 'Key Sections'));
+      for (const s of notes.sections) {
+        const bullets = s.bullets ? s.bullets.map(b => h('li', {}, b)) : [];
+        secCard.append(h('div', {}, h('h3', {}, s.heading || 'Section'),
+          h('ul', {}, ...bullets)));
+      }
+      notesContainer.append(secCard);
+    }
+    if (notes.decisions && notes.decisions.length) {
+      const decCard = h('div', { class: 'card' }, h('h2', {}, 'Decisions'));
+      for (const d of notes.decisions) {
+        decCard.append(h('div', { class: 'item row' },
+          h('span', {}, d.decision || ''),
+          h('span', { class: 'muted' }, `— Aligned on: ${d.aligned_on || 'Team'}`)));
+      }
+      notesContainer.append(decCard);
+    }
+    if (notes.next_steps && notes.next_steps.length) {
+      const nsCard = h('div', { class: 'card' }, h('h2', {}, 'Next Steps / Action Items'));
+      for (const n of notes.next_steps) {
+        nsCard.append(h('div', { class: 'item row' },
+          h('span', {}, n.task || ''),
+          h('span', { class: 'muted' }, `Assignee: ${n.assignee || 'Unassigned'} · Due: ${n.due || 'Not specified'}`)));
+      }
+      notesContainer.append(nsCard);
+    }
+    if (notes.details && notes.details.length) {
+      const detCard = h('div', { class: 'card' }, h('h2', {}, 'Details'));
+      for (const d of notes.details) {
+        detCard.append(h('div', {}, h('h3', {}, d.topic || 'Topic'),
+          h('p', {}, d.notes || '')));
+      }
+      notesContainer.append(detCard);
+    }
+  }
+
+  return [title(`AI Notes: ${projectName}`), error,
+    h('div', { class: 'row spread' },
+      h('span', { class: 'muted' }, `Version ${number}`),
+      h('div', { class: 'row' }, generate, refresh)),
+    notesStatus,
+    notesContainer];
+}
+
+/* 8. Settings */
 async function settingsScreen() {
   const s = await api('/settings');
   const error = errorBox(), done = h('span', { class: 'muted', role: 'status' });
@@ -582,7 +664,7 @@ async function settingsScreen() {
     } }, 'Save settings'), done)];
 }
 
-const SCREENS = { new: newScreen, library: libraryScreen, job: jobScreen, edit: editScreen, review: reviewScreen, export: exportScreen, search: searchScreen, settings: settingsScreen };
+const SCREENS = { new: newScreen, library: libraryScreen, job: jobScreen, edit: editScreen, review: reviewScreen, export: exportScreen, search: searchScreen, notes: notesScreen, settings: settingsScreen };
 
 async function render() {
   const mine = ++generation;

@@ -90,6 +90,24 @@ def save_html(pid, number, html):
         write_json(folder(pid) / f"v{int(number)}.json", data)
 
 
+def notes_path(pid, number):
+    return folder(pid) / f"v{int(number)}.notes.json"
+
+
+def save_notes(pid, number, notes):
+    with lock:
+        write_json(notes_path(pid, number), notes)
+        return notes
+
+
+def get_notes(pid, number):
+    path = notes_path(pid, number)
+    if not path.exists():
+        raise KeyError(number)
+    with lock:
+        return json.loads(path.read_text(encoding="utf-8"))
+
+
 def delete(pid):
     with lock:
         shutil.rmtree(folder(pid))

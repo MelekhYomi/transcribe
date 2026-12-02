@@ -19,6 +19,7 @@ import corrector
 import documents
 import exporter
 import store
+import summarizer
 import transcriber
 import config
 from config import data_dir, load_settings, save_settings
@@ -183,6 +184,28 @@ def write_version(pid, number):
         return jsonify(error="Nothing to save."), 400
     store.save_html(pid, number, documents.clean_html(body["html"]))
     return jsonify(ok=True)
+
+
+@app.get("/api/projects/<pid>/versions/<int:number>/notes")
+def read_notes(pid, number):
+    try:
+        notes = store.get_notes(pid, number)
+    except KeyError:
+        return jsonify(error="No notes have been generated for this version."), 404
+    return jsonify(notes=notes)
+
+
+@app.post("/api/projects/<pid>/versions/<int:number>/notes")
+def generate_notes(pid, number):
+    """Generate AI notes from a transcript version."""
+    data = store.version(pid, number)
+    settings = load_settings()
+    try:
+        notes = summarizer.summarize(data["html"], settings)
+    except summarizer.CorrectionError as error:
+        return jsonify(error=str(error)), 502
+    store.save_notes(pid, number, notes)
+    return jsonify(notes=notes)
 
 
 @app.post("/api/projects/<pid>/versions/<int:number>/suggest")
