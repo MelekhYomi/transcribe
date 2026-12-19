@@ -115,6 +115,80 @@ class AppTest(unittest.TestCase):
         with self.assertRaises(corrector.CorrectionError):
             summarizer.summarize("<p>Hello.</p>", config.load_settings(), ask=lambda *a: "no json here")
 
+    def test_notes_end_to_end_over_http(self):
+        """Drive the notes feature through real HTTP to an Ollama-shaped service."""
+        import threading
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+
+        received = {}
+
+        class OllamaStub(BaseHTTPRequestHandler):
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", 0))
+                received["path"] = self.path
+                received["body"] = json.loads(self.rfile.read(length))
+                notes = {
+                    "overview": "We agreed to ship on Friday.",
+                    "sections": [{"heading": "Launch", "bullets": ["Ship on Friday"]}],
+                    "decisions": [{"decision": "Ship Friday", "aligned_on": "Team"}],
+                    "next_steps": [{"task": "Send notes", "assignee": "Ada", "due": "Monday"}],
+                    "details": [{"topic": "Budget", "notes": "Approved."}],
+                }
+                payload = {"message": {"role": "assistant", "content": json.dumps(notes)}}
+                data = json.dumps(payload).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def log_message(self, *args):
+                pass
+
+        stub = HTTPServer(("127.0.0.1", 0), OllamaStub)
+        threading.Thread(target=stub.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{stub.server_port}"
+        try:
+            # The same settings the Settings screen saves, pointed at the stub.
+            saved = self.web.put("/api/settings", headers=HEAD, json={
+                "device": "cpu", "spelling": "British", "words": "",
+                "ai_provider": "ollama", "ai_url": base, "ai_model": "stub-model"})
+            self.assertEqual(saved.status_code, 200, saved.json)
+
+            # The Settings "Test AI connection" button.
+            tested = self.web.post("/api/ai/test", headers=HEAD, json={})
+            self.assertEqual(tested.status_code, 200, tested.json)
+            self.assertTrue(tested.json["ok"])
+            self.assertEqual(received["path"], "/api/chat")
+            self.assertEqual(received["body"]["model"], "stub-model")
+
+            # Generate notes for a real transcript version through the real model call.
+            pid = self.make()
+            url = f"/api/projects/{pid}/versions/1/notes"
+            self.assertEqual(self.web.get(url, headers=HEAD).status_code, 404)
+            made = self.web.post(url, headers=HEAD)
+            self.assertEqual(made.status_code, 200, made.json)
+            notes = made.json["notes"]
+            self.assertEqual(notes["overview"], "We agreed to ship on Friday.")
+            self.assertEqual(notes["decisions"][0]["aligned_on"], "Team")
+            self.assertEqual(notes["next_steps"][0]["assignee"], "Ada")
+            self.assertIn("Sentence 0.", json.dumps(received["body"]))  # transcript sent to model
+            self.assertEqual(self.web.get(url, headers=HEAD).json["notes"], notes)  # stored
+
+            # An unreachable service reports a clear error, not a crash.
+            self.web.put("/api/settings", headers=HEAD, json={
+                "ai_provider": "ollama", "ai_url": "http://127.0.0.1:1", "ai_model": "stub-model"})
+            broken = self.web.post(url, headers=HEAD)
+            self.assertEqual(broken.status_code, 502)
+            self.assertIn("Could not reach the AI service", broken.json["error"])
+        finally:
+            stub.shutdown()
+            stub.server_close()
+            # Put the shared test settings back to defaults for the other tests.
+            self.web.put("/api/settings", headers=HEAD, json={
+                "device": "cpu", "spelling": "British", "words": "",
+                "ai_provider": "ollama", "ai_url": "http://127.0.0.1:11434", "ai_model": "llama3.1:8b"})
+
     def test_bundled_model_failure_is_not_masked_by_download(self):
         from unittest import mock
         folder = Path(tempfile.mkdtemp())

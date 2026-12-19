@@ -299,6 +299,20 @@ def put_settings():
     return jsonify(public_settings(save_settings(body)))
 
 
+@app.post("/api/ai/test")
+def test_ai():
+    """Send a tiny request to the configured AI service so the user can check it works."""
+    settings = load_settings()
+    try:
+        reply = corrector.ask_model(
+            "You are a connection test. Reply with JSON only.",
+            'Reply with exactly {"ok": true}.', settings)
+    except corrector.CorrectionError as error:
+        return jsonify(ok=False, error=str(error)), 502
+    return jsonify(ok=True, provider=settings["ai_provider"],
+                   model=settings["ai_model"], reply=(reply or "").strip()[:200])
+
+
 @app.get("/api/updates/check")
 def check_updates():
     """Check GitHub for a newer release than the running version."""

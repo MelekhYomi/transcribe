@@ -10,8 +10,19 @@ const themeKey = 'transcribe-theme';
 function applyTheme(theme) {
   document.documentElement.setAttribute('data-theme', theme);
   const toggle = document.getElementById('themeToggle');
-  if (toggle) toggle.textContent = theme === 'dark' ? '☀️' : '🌙';
+  if (toggle) {
+    toggle.textContent = theme === 'dark' ? '☀️' : '🌙';
+    toggle.title = theme === 'dark' ? 'Light theme' : 'Dark theme';
+  }
   try { localStorage.setItem(themeKey, theme); } catch {}
+}
+function toggleTheme() {
+  const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+  document.body.classList.add('theme-shift');
+  setTimeout(() => document.body.classList.remove('theme-shift'), 420);
+  const toggle = document.getElementById('themeToggle');
+  if (toggle) { toggle.classList.remove('spin-once'); void toggle.offsetWidth; toggle.classList.add('spin-once'); }
+  applyTheme(next);
 }
 function initTheme() {
   let theme = null;
@@ -19,6 +30,34 @@ function initTheme() {
   if (!theme) theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
   applyTheme(theme);
 }
+
+/* --- Small motion helpers: toasts and click ripples --- */
+function toast(message, kind = 'ok') {
+  const box = document.getElementById('toasts');
+  if (!box) return;
+  const item = h('div', { class: 'toast ' + kind, role: kind === 'err' ? 'alert' : 'status' }, message);
+  box.append(item);
+  while (box.children.length > 3) box.firstElementChild.remove();
+  setTimeout(() => {
+    item.classList.add('out');
+    item.addEventListener('animationend', () => item.remove(), { once: true });
+    setTimeout(() => item.remove(), 400); // in case animations are disabled
+  }, 3200);
+}
+document.addEventListener('pointerdown', e => {
+  const target = e.target.closest && e.target.closest('button, .button');
+  if (!target || target.disabled || target.classList.contains('is-disabled')) return;
+  const rect = target.getBoundingClientRect();
+  const size = Math.max(rect.width, rect.height) * 1.15;
+  const ink = document.createElement('span');
+  ink.className = 'ripple';
+  ink.style.width = ink.style.height = size + 'px';
+  ink.style.left = (e.clientX - rect.left - size / 2) + 'px';
+  ink.style.top = (e.clientY - rect.top - size / 2) + 'px';
+  target.append(ink);
+  ink.addEventListener('animationend', () => ink.remove(), { once: true });
+  setTimeout(() => ink.remove(), 800);
+});
 
 function h(tag, attrs = {}, ...children) {
   const el = document.createElement(tag);
@@ -42,7 +81,11 @@ async function api(path, options = {}) {
   catch { throw new Error('The app is not responding. Close this window and open Transcribe again.'); }
   if (response.status === 403) throw new Error('The app was restarted. Press F5 to reload.');
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || `Request failed (${response.status}).`);
+  if (!response.ok) {
+    const error = new Error(data.error || `Request failed (${response.status}).`);
+    error.status = response.status;
+    throw error;
+  }
   return data;
 }
 
@@ -72,9 +115,14 @@ async function newScreen() {
   const chosen = h('div', { class: 'muted' }, 'MP3, WAV, M4A, MP4, OGG, FLAC, AAC or WEBM');
   const language = select(languages, 'en'), quality = select(QUALITY, 'standard');
   let picked = null;
-  const pick = f => { picked = f; chosen.textContent = f ? `Selected: ${f.name}` : ''; start.disabled = !f; };
+  const pick = f => {
+    picked = f; chosen.textContent = f ? `Selected: ${f.name}` : ''; start.disabled = !f;
+    chosen.classList.remove('flash'); void chosen.offsetWidth; chosen.classList.add('flash');
+  };
   file.addEventListener('change', () => pick(file.files[0]));
-  const drop = h('section', { class: 'card drop' }, h('h2', {}, 'Drop your audio or video here'), file, chosen);
+  const drop = h('section', { class: 'card drop' },
+    h('div', { class: 'drop-icon', 'aria-hidden': 'true' }, '↑'),
+    h('h2', {}, 'Drop your audio or video here'), chosen, file);
   drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
   drop.addEventListener('dragleave', () => drop.classList.remove('over'));
   drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); pick(e.dataTransfer.files[0]); });
@@ -109,6 +157,7 @@ async function libraryScreen() {
         }
         error.textContent = `Re-ran ${ok}, skipped ${skipped} (already processing), failed ${failed}.`;
         error.hidden = false;
+        toast(`Batch re-run: ${ok} started, ${skipped} skipped, ${failed} failed.`);
         setTimeout(() => error.hidden = true, 4000);
         selected.clear();
         render();
@@ -118,6 +167,7 @@ async function libraryScreen() {
     const active = ['queued', 'transcribing', 'paused'].includes(p.status);
     const checkbox = h('input', { type: 'checkbox', onclick: e => {
       if (e.target.checked) selected.add(p.id); else selected.delete(p.id);
+      e.target.closest('.card').classList.toggle('is-selected', e.target.checked);
       bulk.hidden = selected.size === 0;
       bulk.firstElementChild.textContent = `${selected.size} selected`;
       const hint = document.getElementById('selectHint');
@@ -148,7 +198,10 @@ async function libraryScreen() {
 async function jobScreen(pid) {
   const mine = generation;
   const error = errorBox();
-  const heading = title('Transcription'), status = h('strong'), detail = h('span', { class: 'muted' });
+  const heading = title('Transcription'), detail = h('span', { class: 'muted' });
+  const dot = h('span', { class: 'dot', hidden: true, 'aria-hidden': 'true' });
+  const statusText = h('span');
+  const status = h('strong', {}, dot, statusText);
   const bar = h('progress', { max: 100, value: 0, 'aria-label': 'Transcription progress' });
   const live = h('section', { class: 'card live', 'aria-label': 'Live transcript' }, h('h2', {}, 'Live transcript'));
   const act = name => async () => {
@@ -169,13 +222,15 @@ async function jobScreen(pid) {
       error.hidden = true;
       heading.textContent = p.name;
       bar.value = p.progress;
-      status.textContent = p.status === 'ready' ? 'Finished' : `${p.progress}% · ${p.status}`;
+      statusText.textContent = p.status === 'ready' ? 'Finished' : `${p.progress}% · ${p.status}`;
       detail.textContent = p.message + (p.duration ? ` (length ${clock(p.duration)})` : '');
+      const active = ['queued', 'transcribing', 'paused'].includes(p.status);
+      dot.hidden = !['queued', 'transcribing'].includes(p.status);
+      bar.classList.toggle('is-active', p.status === 'transcribing');
       const follow = live.scrollHeight - live.scrollTop - live.clientHeight < 40;
-      for (const s of segments) live.append(h('div', {}, h('span', { class: 'muted' }, `[${clock(s.start)}] `), s.text));
+      for (const s of segments) live.append(h('div', { class: 'live-line' }, h('span', { class: 'muted' }, `[${clock(s.start)}] `), s.text));
       count += segments.length;
       if (follow && segments.length) live.scrollTop = live.scrollHeight;
-      const active = ['queued', 'transcribing', 'paused'].includes(p.status);
       pause.hidden = !['queued', 'transcribing'].includes(p.status);
       resume.hidden = p.status !== 'paused';
       cancel.hidden = !active; retry.hidden = active;
@@ -206,11 +261,16 @@ async function editScreen(pid, number) {
     dirty = false;
     const html = page.innerHTML;
     chain = chain.then(() => api(`/projects/${pid}/versions/${number}`, { method: 'PUT', json: { html } }))
-      .then(() => { saved.textContent = dirty ? 'Saving…' : 'Saved'; error.hidden = true; })
-      .catch(e => { dirty = true; saved.textContent = 'Not saved'; fail(error, e); });
+      .then(() => {
+        saved.textContent = dirty ? 'Saving…' : 'Saved';
+        saved.classList.toggle('saving', dirty);
+        if (!dirty) { saved.classList.remove('flash'); void saved.offsetWidth; saved.classList.add('flash'); }
+        error.hidden = true;
+      })
+      .catch(e => { dirty = true; saved.textContent = 'Not saved'; saved.classList.remove('saving'); fail(error, e); });
     return chain;
   }
-  const changed = () => { dirty = true; saved.textContent = 'Saving…'; clearTimeout(timer); timer = setTimeout(save, 800); };
+  const changed = () => { dirty = true; saved.textContent = 'Saving…'; saved.classList.add('saving'); clearTimeout(timer); timer = setTimeout(save, 800); };
   page.addEventListener('input', changed);
   page.addEventListener('paste', e => { e.preventDefault(); document.execCommand('insertText', false, e.clipboardData.getData('text/plain')); });
   page.addEventListener('drop', e => e.preventDefault());
@@ -380,8 +440,8 @@ async function reviewScreen(pid, number) {
   const list = h('div', { class: 'card' }, h('p', { class: 'muted' }, 'No suggestions yet.'));
   let chain = Promise.resolve(), offset = 0, found = 0;
   function row(change) {
-    const state = h('strong', { role: 'status' }, 'Pending');
-    const finish = text => { state.textContent = text; accept.disabled = reject.disabled = true; };
+    const state = h('strong', { role: 'status', 'data-state': 'Pending' }, 'Pending');
+    const finish = text => { state.textContent = text; state.dataset.state = text; accept.disabled = reject.disabled = true; };
     const accept = h('button', { class: 'primary', onclick: () => {
       accept.disabled = reject.disabled = true;
       chain = chain.then(async () => {
@@ -393,7 +453,7 @@ async function reviewScreen(pid, number) {
       }).catch(e => { fail(error, e); accept.disabled = reject.disabled = false; });
     } }, 'Accept');
     const reject = h('button', { class: 'danger', onclick: () => finish('Rejected') }, 'Reject');
-    return h('section', { class: 'card' },
+    return h('section', { class: 'card suggestion' },
       change.large && h('div', { class: 'error' }, 'Large change: listen to the audio before accepting.'),
       h('div', {}, 'Original: ', h('del', {}, change.before)),
       h('div', {}, 'Suggested: ', h('ins', {}, change.after)),
@@ -411,6 +471,7 @@ async function reviewScreen(pid, number) {
         offset = r.next;
       }
       progress.textContent = `Finished. ${found} suggestion(s).`;
+      toast(`AI correction finished: ${found} suggestion(s).`);
     } catch (e) { fail(error, e); progress.textContent = 'Stopped.'; check.disabled = false; check.textContent = 'Continue checking'; }
   } }, 'Check this transcript');
   return [h('div', { class: 'row spread' }, title('AI correction'), h('a', { class: 'button', href: `#/edit/${pid}/${number}` }, 'Back to editor')),
@@ -434,6 +495,7 @@ async function exportScreen(pid, number) {
         timestamps: stamps.checked ? 1 : 0, original: original.checked ? 1 : 0 });
       h('a', { href: `/api/projects/${pid}/versions/${number}/export?${query}`, download: '' }).click();
       done.hidden = false;
+      toast('Download started. Check your Downloads folder.');
     } }, 'Save file'), h('a', { href: `#/edit/${pid}/${number}` }, 'Back to editor'),
     h('a', { href: `#/notes/${pid}/${number}` }, 'AI notes')), done)];
 }
@@ -504,14 +566,32 @@ async function notesScreen(pid, number) {
   const notesStatus = h('span', { class: 'muted', role: 'status' });
   const notesContainer = h('div', { id: 'notescontent' });
 
+  function showSkeleton() {
+    const block = () => h('div', { class: 'card' },
+      h('div', { class: 'skeleton title' }),
+      h('div', { class: 'skeleton w-70' }),
+      h('div', { class: 'skeleton' }),
+      h('div', { class: 'skeleton short' }));
+    notesContainer.replaceChildren(block(), block());
+  }
+
   const generate = h('button', { class: 'button primary', onclick: async () => {
-    generate.disabled = true; notesStatus.textContent = 'Generating AI notes… this may take a minute.';
+    generate.disabled = true; generate.classList.add('busy'); error.hidden = true;
+    notesStatus.textContent = 'Generating AI notes… this may take a minute.';
+    showSkeleton();
     try {
       const r = await api(`/projects/${pid}/versions/${number}/notes`, { method: 'POST' });
       renderNotes(r.notes);
       notesStatus.textContent = 'Notes generated.';
-      setTimeout(() => { notesStatus.textContent = ''; }, 2000);
-    } catch (e) { fail(error, e); notesStatus.textContent = ''; generate.disabled = false; }
+      toast('AI notes generated.');
+      setTimeout(() => { notesStatus.textContent = ''; }, 2500);
+    } catch (e) {
+      fail(error, e); notesStatus.textContent = '';
+      notesContainer.replaceChildren(h('p', { class: 'muted' }, 'Notes could not be generated. Check the AI settings, then try again.'));
+      toast('AI notes failed. See the message above.', 'err');
+    } finally {
+      generate.disabled = false; generate.classList.remove('busy');
+    }
   } }, 'Generate AI notes');
   const refresh = h('button', { class: 'button', onclick: async () => {
     try {
@@ -520,7 +600,7 @@ async function notesScreen(pid, number) {
       notesStatus.textContent = 'Notes loaded.';
       setTimeout(() => { notesStatus.textContent = ''; }, 2000);
     } catch (e) {
-      if (e.message && e.message.includes('404')) {
+      if (e.status === 404 || /no notes/i.test(e.message || '')) {
         notesContainer.replaceChildren(h('p', { class: 'muted' }, 'No notes yet. Click "Generate AI notes" to create them.'));
       } else { fail(error, e); }
     }
@@ -536,35 +616,40 @@ async function notesScreen(pid, number) {
     if (notes.sections && notes.sections.length) {
       const secCard = h('div', { class: 'card' }, h('h2', {}, 'Key Sections'));
       for (const s of notes.sections) {
-        const bullets = s.bullets ? s.bullets.map(b => h('li', {}, b)) : [];
-        secCard.append(h('div', {}, h('h3', {}, s.heading || 'Section'),
-          h('ul', {}, ...bullets)));
+        secCard.append(h('div', {},
+          h('h3', {}, s.heading || 'Section'),
+          h('ul', { class: 'notes-bullets' }, ...(s.bullets || []).map(b => h('li', {}, b)))));
       }
       notesContainer.append(secCard);
     }
     if (notes.decisions && notes.decisions.length) {
-      const decCard = h('div', { class: 'card' }, h('h2', {}, 'Decisions'));
+      const decCard = h('div', { class: 'card' },
+        h('div', { class: 'notes-card-head' }, h('h2', {}, 'Decisions'),
+          h('span', { class: 'tag' }, `${notes.decisions.length} decision${notes.decisions.length === 1 ? '' : 's'}`)));
       for (const d of notes.decisions) {
-        decCard.append(h('div', { class: 'item row' },
+        decCard.append(h('div', { class: 'item' },
           h('span', {}, d.decision || ''),
-          h('span', { class: 'muted' }, `— Aligned on: ${d.aligned_on || 'Team'}`)));
+          h('span', { class: 'notes-tags' }, h('span', { class: 'tag who' }, `Aligned on: ${d.aligned_on || 'Team'}`))));
       }
       notesContainer.append(decCard);
     }
     if (notes.next_steps && notes.next_steps.length) {
-      const nsCard = h('div', { class: 'card' }, h('h2', {}, 'Next Steps / Action Items'));
+      const nsCard = h('div', { class: 'card' },
+        h('div', { class: 'notes-card-head' }, h('h2', {}, 'Next Steps / Action Items'),
+          h('span', { class: 'tag' }, `${notes.next_steps.length} action${notes.next_steps.length === 1 ? '' : 's'}`)));
       for (const n of notes.next_steps) {
-        nsCard.append(h('div', { class: 'item row' },
+        nsCard.append(h('div', { class: 'item' },
           h('span', {}, n.task || ''),
-          h('span', { class: 'muted' }, `Assignee: ${n.assignee || 'Unassigned'} · Due: ${n.due || 'Not specified'}`)));
+          h('span', { class: 'notes-tags' },
+            h('span', { class: 'tag who' }, n.assignee || 'Unassigned'),
+            h('span', { class: 'tag due' }, n.due && n.due !== 'Not specified' ? `Due: ${n.due}` : 'No due date'))));
       }
       notesContainer.append(nsCard);
     }
     if (notes.details && notes.details.length) {
       const detCard = h('div', { class: 'card' }, h('h2', {}, 'Details'));
       for (const d of notes.details) {
-        detCard.append(h('div', {}, h('h3', {}, d.topic || 'Topic'),
-          h('p', {}, d.notes || '')));
+        detCard.append(h('div', {}, h('h3', {}, d.topic || 'Topic'), h('p', {}, d.notes || '')));
       }
       notesContainer.append(detCard);
     }
@@ -594,30 +679,32 @@ async function settingsScreen() {
     url.value = local ? 'http://127.0.0.1:11434' : 'https://api.openai.com/v1';
     model.value = local ? 'llama3.1:8b' : '';
   });
-  return [title('Settings'), error,
-    h('section', { class: 'card narrow' }, h('h2', {}, 'Transcription (runs on this computer)'),
-      field('Run on', device), field('Names and special words, one per line', words)),
-    h('section', { class: 'card narrow' }, h('h2', {}, 'AI correction'), field('Spelling', spelling),
-      field('Where it runs', provider), field('Service address', url), field('Model name', model),
-      field('Account key (online only)', key), h('label', { class: 'inline' }, clear, 'Remove the saved key')),
-    h('div', { class: 'row' }, h('button', { class: 'primary', onclick: async () => {
-      try {
-        const r = await api('/settings', { method: 'PUT', json: { device: device.value, spelling: spelling.value,
-          words: words.value, ai_provider: provider.value, ai_url: url.value, ai_model: model.value,
-          ai_key: key.value, clear_key: clear.checked } });
-        key.value = ''; clear.checked = false;
-        key.placeholder = r.has_key ? 'Saved. Leave blank to keep it.' : '';
-        error.hidden = true; done.textContent = 'Saved';
-      } catch (e) { fail(error, e); }
-    } }, 'Save settings'), done)];
 
-  /* --- Updates --- */
+  /* AI connection test — uses the saved settings, same as AI correction and AI notes */
+  const aiStatus = h('span', { class: 'muted', role: 'status' });
+  const aiTest = h('button', { class: 'button', onclick: async () => {
+    aiTest.disabled = true; aiTest.classList.add('busy'); error.hidden = true;
+    aiStatus.textContent = 'Contacting the AI service…';
+    try {
+      const r = await api('/ai/test', { method: 'POST', json: {} });
+      const first = (r.reply || '').replace(/\s+/g, ' ').trim().slice(0, 70);
+      aiStatus.textContent = `Replied with: ${first || '(empty reply)'}`;
+      toast('AI connection works.');
+    } catch (e) {
+      aiStatus.textContent = e.message;
+      toast('AI connection failed. Check the address, model and key.', 'err');
+    } finally {
+      aiTest.disabled = false; aiTest.classList.remove('busy');
+    }
+  } }, 'Test AI connection');
+
+  /* Updates */
   const updateStatus = h('span', { class: 'muted', role: 'status' });
   const updateBtn = h('button', { class: 'button', onclick: async () => {
-    updateBtn.disabled = true; updateStatus.textContent = 'Checking…';
+    updateBtn.disabled = true; updateBtn.classList.add('busy'); updateStatus.textContent = 'Checking…';
     try {
       const r = await api('/updates/check');
-      if (r.error) { updateStatus.textContent = r.error; updateBtn.disabled = false; return; }
+      if (r.error) { updateStatus.textContent = r.error; return; }
       if (r.update_available) {
         updateStatus.textContent = `Version ${r.latest} is available (you have ${r.current}).`;
         updateBtn.replaceWith(h('div', { class: 'row' },
@@ -626,65 +713,72 @@ async function settingsScreen() {
       } else {
         updateStatus.textContent = `You're on the latest version (${r.current}).`;
       }
-    } catch (e) { updateStatus.textContent = e.message; updateBtn.disabled = false; }
+    } catch (e) { updateStatus.textContent = e.message; }
+    finally { updateBtn.disabled = false; updateBtn.classList.remove('busy'); }
   } }, 'Check for updates');
   const updatesCard = h('section', { class: 'card narrow' },
     h('h2', {}, 'Updates'), h('p', {}, 'Check GitHub for a newer version of Transcribe.'),
-    h('div', { class: 'row' }, h('span', { class: 'muted' }, `Current version: ${'0.2.0'}`)),
+    h('div', { class: 'row' }, h('span', { class: 'muted' }, 'Current version: 0.2.0')),
     h('div', { class: 'row' }, updateBtn, updateStatus));
 
-  /* --- Feedback --- */
+  /* Feedback opens a pre-filled GitHub issue — no account key needed inside the app */
   const feedbackMsg = h('textarea', { rows: 4, placeholder: 'What do you like, what could be better, or any bugs you found?' });
-  const feedbackStatus = h('span', { class: 'muted', role: 'status' });
-  const feedbackBtn = h('button', { class: 'button', onclick: async () => {
+  const feedbackStatus = h('span', { class: 'muted', role: 'status' }, 'Opens GitHub with your message already filled in.');
+  const feedbackLink = h('a', { class: 'button primary is-disabled', 'aria-disabled': 'true', target: '_blank', rel: 'noopener noreferrer' }, 'Send feedback');
+  const syncFeedback = () => {
     const body = feedbackMsg.value.trim();
-    if (!body) { feedbackStatus.textContent = 'Please type something first.'; return; }
-    feedbackBtn.disabled = true; feedbackStatus.textContent = 'Sending…';
-    try {
-      await fetch('https://api.github.com/repos/MelekhYomi/transcribe/issues', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'User-Agent': 'Transcribe' },
-        body: JSON.stringify({ title: 'Feedback from Transcribe ' + '0.2.0', body }),
-      });
-      feedbackStatus.textContent = 'Thanks! Feedback sent to GitHub.';
-      feedbackMsg.value = '';
-    } catch (e) {
-      feedbackStatus.textContent = `Could not send: ${e.message}`;
-    } finally {
-      feedbackBtn.disabled = false;
-    }
-  } }, 'Send feedback');
+    feedbackLink.href = 'https://github.com/MelekhYomi/transcribe/issues/new?title=' +
+      encodeURIComponent('Feedback from Transcribe 0.2.0') + '&body=' + encodeURIComponent(body);
+    feedbackLink.classList.toggle('is-disabled', !body);
+    feedbackLink.setAttribute('aria-disabled', body ? 'false' : 'true');
+  };
+  feedbackMsg.addEventListener('input', syncFeedback);
+  feedbackLink.addEventListener('click', e => {
+    if (!feedbackMsg.value.trim()) { e.preventDefault(); feedbackStatus.textContent = 'Please type something first.'; }
+  });
+  syncFeedback();
   const feedbackCard = h('section', { class: 'card narrow' },
     h('h2', {}, 'Send feedback'), h('p', {}, 'Feedback goes as a GitHub issue so we can track and reply to it.'),
     field('Your feedback', feedbackMsg),
-    h('div', { class: 'row' }, feedbackBtn, feedbackStatus));
+    h('div', { class: 'row' }, feedbackLink, feedbackStatus));
+
+  const save = h('button', { class: 'primary', onclick: async () => {
+    try {
+      const r = await api('/settings', { method: 'PUT', json: { device: device.value, spelling: spelling.value,
+        words: words.value, ai_provider: provider.value, ai_url: url.value, ai_model: model.value,
+        ai_key: key.value, clear_key: clear.checked } });
+      key.value = ''; clear.checked = false;
+      key.placeholder = r.has_key ? 'Saved. Leave blank to keep it.' : '';
+      error.hidden = true; done.textContent = 'Saved';
+      done.classList.remove('flash'); void done.offsetWidth; done.classList.add('flash');
+      toast('Settings saved.');
+    } catch (e) { fail(error, e); }
+  } }, 'Save settings');
 
   return [title('Settings'), error,
     h('section', { class: 'card narrow' }, h('h2', {}, 'Transcription (runs on this computer)'),
       field('Run on', device), field('Names and special words, one per line', words)),
     h('section', { class: 'card narrow' }, h('h2', {}, 'AI correction'), field('Spelling', spelling),
       field('Where it runs', provider), field('Service address', url), field('Model name', model),
-      field('Account key (online only)', key), h('label', { class: 'inline' }, clear, 'Remove the saved key')),
+      field('Account key (online only)', key), h('label', { class: 'inline' }, clear, 'Remove the saved key'),
+      h('div', { class: 'row' }, aiTest),
+      h('p', { class: 'muted' }, 'Uses the saved settings. The same connection powers AI correction and AI notes.'),
+      aiStatus),
     updatesCard, feedbackCard,
-    h('div', { class: 'row' }, h('button', { class: 'primary', onclick: async () => {
-      try {
-        const r = await api('/settings', { method: 'PUT', json: { device: device.value, spelling: spelling.value,
-          words: words.value, ai_provider: provider.value, ai_url: url.value, ai_model: model.value,
-          ai_key: key.value, clear_key: clear.checked } });
-        key.value = ''; clear.checked = false;
-        key.placeholder = r.has_key ? 'Saved. Leave blank to keep it.' : '';
-        error.hidden = true; done.textContent = 'Saved';
-      } catch (e) { fail(error, e); }
-    } }, 'Save settings'), done)];
+    h('div', { class: 'row' }, save, done)];
 }
 
 const SCREENS = { new: newScreen, library: libraryScreen, job: jobScreen, edit: editScreen, review: reviewScreen, export: exportScreen, search: searchScreen, notes: notesScreen, settings: settingsScreen };
 
 async function render() {
   const mine = ++generation;
+  document.body.classList.add('is-loading');
   if (flush) {
     const ok = await flush();
-    if (!ok && !confirm('Your latest edits could not be saved. Leave anyway?')) return;
+    if (!ok && !confirm('Your latest edits could not be saved. Leave anyway?')) {
+      if (mine === generation) document.body.classList.remove('is-loading');
+      return;
+    }
     flush = null;
   }
   if (mine !== generation) return;
@@ -695,9 +789,16 @@ async function render() {
     a.toggleAttribute('aria-current', a.dataset.nav === section);
   try {
     const content = await screen(pid, Number(number));
-    if (mine === generation) view.replaceChildren(...content.flat());
+    if (mine === generation) {
+      view.replaceChildren(...content.flat());
+      document.body.classList.remove('is-loading');
+      view.scrollTop = 0; window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   } catch (e) {
-    if (mine === generation) { const box = errorBox(); fail(box, e); view.replaceChildren(box); }
+    if (mine === generation) {
+      document.body.classList.remove('is-loading');
+      const box = errorBox(); fail(box, e); view.replaceChildren(box);
+    }
   }
 }
 
@@ -724,6 +825,7 @@ addEventListener('keydown', e => {
 addEventListener('hashchange', render);
 addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', e => e.preventDefault());
+document.getElementById('themeToggle')?.addEventListener('click', toggleTheme);
 setInterval(() => api('/settings').catch(() => {}), 60000); // tells the app the window is open
 initTheme();
 render();
