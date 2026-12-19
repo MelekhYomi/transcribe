@@ -12,7 +12,7 @@ from types import SimpleNamespace
 os.environ["TRANSCRIBE_DATA"] = tempfile.mkdtemp()
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "app"))
 
-import config, corrector, documents, exporter, server, store, transcriber  # noqa: E402
+import config, corrector, documents, exporter, server, store, summarizer, transcriber  # noqa: E402
 
 
 class FakeModel:
@@ -91,6 +91,28 @@ class AppTest(unittest.TestCase):
         self.assertIsNone(result["next"])
         with self.assertRaises(corrector.CorrectionError):
             corrector.parse_changes("sorry")
+
+    def test_notes(self):
+        asked = []
+
+        def ask(system, user, settings):
+            asked.append(user)
+            return ('```json\n{"overview": "We planned the launch.", "sections": '
+                    '[{"heading": "Launch", "bullets": ["Ship on Friday"]}], '
+                    '"decisions": [{"decision": "Ship Friday", "aligned_on": "Team"}], '
+                    '"next_steps": [{"task": "Write notes", "assignee": "Sam", "due": "Thursday"}]}\n```')
+        notes = summarizer.summarize("<h1>Meeting</h1><p>We ship on Friday.</p>", config.load_settings(), ask=ask)
+        self.assertEqual(notes["overview"], "We planned the launch.")
+        self.assertEqual(notes["sections"][0]["heading"], "Launch")
+        self.assertEqual(notes["decisions"][0]["aligned_on"], "Team")
+        self.assertEqual(notes["next_steps"][0]["assignee"], "Sam")
+        self.assertEqual(notes["details"], [])  # missing keys are filled in
+        self.assertIn("We ship on Friday.", asked[0])  # the transcript reaches the model
+
+        with self.assertRaises(corrector.CorrectionError):
+            summarizer.summarize("<p>   </p>", config.load_settings(), ask=ask)
+        with self.assertRaises(corrector.CorrectionError):
+            summarizer.summarize("<p>Hello.</p>", config.load_settings(), ask=lambda *a: "no json here")
 
 
 if __name__ == "__main__":

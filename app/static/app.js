@@ -346,6 +346,7 @@ async function editScreen(pid, number) {
 
   return [
     h('div', { class: 'row spread' }, title(project.name), h('div', { class: 'row' }, saved,
+      h('a', { class: 'button', href: link(pid, project, 'notes') }, 'AI notes'),
       h('a', { class: 'button', href: `#/review/${pid}/${number}` }, 'AI correction'),
       h('a', { class: 'button primary', href: `#/export/${pid}/${number}` }, 'Export'))),
     error,
@@ -433,7 +434,8 @@ async function exportScreen(pid, number) {
         timestamps: stamps.checked ? 1 : 0, original: original.checked ? 1 : 0 });
       h('a', { href: `/api/projects/${pid}/versions/${number}/export?${query}`, download: '' }).click();
       done.hidden = false;
-    } }, 'Save file'), h('a', { href: `#/edit/${pid}/${number}` }, 'Back to editor')), done)];
+    } }, 'Save file'), h('a', { href: `#/edit/${pid}/${number}` }, 'Back to editor'),
+    h('a', { href: `#/notes/${pid}/${number}` }, 'AI notes')), done)];
 }
 
 /* 6. Search across all transcripts */
@@ -485,8 +487,20 @@ async function searchScreen() {
 /* 7. Notes — AI-generated structured meeting notes */
 async function notesScreen(pid, number) {
   const error = errorBox();
+  if (!pid) {
+    // Reached from the top navigation: let the user pick which transcript to summarise.
+    const projects = (await api('/projects')).filter(p => p.status === 'ready' && p.versions.length);
+    const rows = projects.map(p => h('div', { class: 'card item' },
+      h('a', { href: link(p.id, p, 'notes') }, p.name),
+      h('span', { class: 'muted' }, `${p.versions.length} version${p.versions.length === 1 ? '' : 's'}`)));
+    return [title('AI Notes'), error,
+      h('p', { class: 'muted' }, 'Choose a transcript to generate meeting notes from.'),
+      rows.length ? rows : h('p', {}, 'No finished transcripts yet. Transcribe a meeting first.')];
+  }
   const meta = await api(`/projects/${pid}`);
   const projectName = meta.name;
+  const version = Number(number) || meta.versions.length;
+  number = version;
   const notesStatus = h('span', { class: 'muted', role: 'status' });
   const notesContainer = h('div', { id: 'notescontent' });
 
