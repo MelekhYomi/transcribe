@@ -21,6 +21,7 @@ class FakeModel:
         return segments, SimpleNamespace(duration=12.0)
 
 
+real_load_model = transcriber.load_model
 transcriber.load_model = lambda *a, **k: FakeModel()
 HEAD = {"X-Token": server.TOKEN}
 
@@ -113,6 +114,31 @@ class AppTest(unittest.TestCase):
             summarizer.summarize("<p>   </p>", config.load_settings(), ask=ask)
         with self.assertRaises(corrector.CorrectionError):
             summarizer.summarize("<p>Hello.</p>", config.load_settings(), ask=lambda *a: "no json here")
+
+    def test_bundled_model_failure_is_not_masked_by_download(self):
+        from unittest import mock
+        folder = Path(tempfile.mkdtemp())
+        bundled = folder / "models" / "large-v3-turbo"
+        bundled.mkdir(parents=True)
+        (bundled / "model.bin").write_bytes(b"x")
+        tried = []
+
+        class OutOfMemory:
+            def __init__(self, *args, **options):
+                tried.append((args[0], options.get("local_files_only")))
+                raise RuntimeError("mkl_malloc: failed to allocate memory")
+
+        transcriber._loaded.clear()
+        try:
+            with mock.patch.object(sys, "executable", str(folder / "Transcribe.exe")), \
+                 mock.patch("faster_whisper.WhisperModel", OutOfMemory):
+                with self.assertRaises(RuntimeError) as caught:
+                    real_load_model("standard")
+            self.assertIn("could not be loaded", str(caught.exception))
+            # Only the bundled path was tried, never a download.
+            self.assertEqual(tried, [(str(bundled), True)])
+        finally:
+            transcriber._loaded.clear()
 
 
 if __name__ == "__main__":

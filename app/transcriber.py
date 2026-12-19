@@ -85,8 +85,19 @@ def load_model(quality, device="cpu", announce=lambda text: None):
         options = dict(device=device, compute_type="int8" if device == "cpu" else "default",
                        download_root=str(data_dir() / "models"))
         announce("Loading the speech model…")
+        bundled = bundled_model(name)
+        if bundled:
+            # A copy came with the installer. If it cannot be loaded (for example not
+            # enough memory), say so instead of quietly downloading another 1.5 GB.
+            try:
+                _loaded[key] = WhisperModel(bundled, local_files_only=True, **options)
+            except Exception as error:
+                raise RuntimeError(
+                    f"The bundled speech model could not be loaded ({error}). "
+                    "Close other programs to free memory, or reinstall Transcribe.") from error
+            return _loaded[key]
         try:
-            _loaded[key] = WhisperModel(bundled_model(name) or name, local_files_only=True, **options)
+            _loaded[key] = WhisperModel(name, local_files_only=True, **options)
         except Exception:
             # First-time download: retry with backoff in case of a network hiccup.
             delays = [2, 5, 10]  # seconds between attempts
