@@ -138,9 +138,9 @@ class _Blocks(HTMLParser):
         self.blocks, self.current, self.lists = [], None, []
         self.style = {"strong": 0, "em": 0, "u": 0}
 
-    def _open(self, kind, start=None):
+    def _open(self, kind, start=None, speaker=""):
         self._close()
-        self.current = {"kind": kind, "start": start, "runs": []}
+        self.current = {"kind": kind, "start": start, "speaker": speaker, "runs": []}
 
     def _close(self):
         if self.current and "".join(r[0] for r in self.current["runs"]).strip():
@@ -148,17 +148,19 @@ class _Blocks(HTMLParser):
         self.current = None
 
     def handle_starttag(self, tag, attrs):
-        start = dict(attrs).get("data-start")
+        found = dict(attrs)
+        start = found.get("data-start")
         start = float(start) if start else None
+        speaker = (found.get("data-speaker") or "").strip()
         if tag in LISTS:
             self._close()
             self.lists.append("number" if tag == "ol" else "bullet")
         elif tag == "li":
-            self._open(self.lists[-1] if self.lists else "bullet", start)
+            self._open(self.lists[-1] if self.lists else "bullet", start, speaker)
         elif tag in BLOCKS:
             # A paragraph inside a list item stays part of that item.
             if not (self.current and self.current["kind"] in ("bullet", "number")):
-                self._open(tag, start)
+                self._open(tag, start, speaker)
         elif tag in self.style:
             self.style[tag] += 1
         elif tag == "br" and self.current:

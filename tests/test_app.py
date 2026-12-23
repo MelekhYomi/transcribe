@@ -189,6 +189,87 @@ class AppTest(unittest.TestCase):
                 "device": "cpu", "spelling": "British", "words": "",
                 "ai_provider": "ollama", "ai_url": "http://127.0.0.1:11434", "ai_model": "llama3.1:8b"})
 
+    def test_sentence_suggestions_carry_context(self):
+        html = ('<p data-start="4.00">Keep this sentence. Please confam the list by Friday. We plan the launch.</p>'
+                '<p data-start="70.00">The report is due at the end of the quarter mile.</p>'
+                '<h2 data-start="130.00">Next steps</h2>')
+
+        def ask(system, user, settings):
+            return json.dumps({"changes": [
+                {"id": 0, "text": "Keep this sentence. Please confirm the list by Friday. We plan the launch!"},
+                {"id": 1, "text": "The report is due at the end of the quarter."},
+                {"id": 2, "text": "Next steps"},  # unchanged paragraphs are skipped
+            ]})
+
+        result = corrector.suggest(html, config.load_settings(), ask=ask)
+        self.assertIsNone(result["next"])
+        self.assertEqual(len(result["suggestions"]), 3)
+        typo, punct, heard = result["suggestions"]
+        self.assertEqual((typo["before"], typo["after"]), ("Please confam the list by Friday.", "Please confirm the list by Friday."))
+        self.assertEqual(typo["category"], "Wrong word")
+        self.assertEqual(typo["start"], 4.0)
+        self.assertEqual(typo["time"], "00:04")
+        self.assertFalse(typo["large"])
+        self.assertEqual((punct["before"], punct["after"]), ("We plan the launch.", "We plan the launch!"))
+        self.assertEqual(punct["category"], "Punctuation")
+        self.assertEqual((heard["before"], heard["after"]),
+                         ("The report is due at the end of the quarter mile.", "The report is due at the end of the quarter."))
+        self.assertEqual(heard["category"], "Likely mis-heard")
+        self.assertEqual(heard["time"], "01:10")
+        # Large rewrites are flagged so the user listens to the audio first.
+        big = corrector.suggest('<p data-start="1">we plan</p>', config.load_settings(),
+                                ask=lambda *a: '{"changes":[{"id":0,"text":"A completely different sentence appears."}]}')
+        self.assertTrue(big["suggestions"][0]["large"])
+        # Continuing after the last paragraph finishes cleanly.
+        tail = corrector.suggest(html, config.load_settings(), offset=3, ask=lambda *a: '{"changes":[]}')
+        self.assertEqual((tail["suggestions"], tail["next"], tail["total"]), ([], None, 3))
+
+    def test_export_speakers(self):
+        html = ('<h1>Minutes</h1><p data-start="4" data-speaker="Speaker 1">Hello there.</p>'
+                '<p data-start="65" data-speaker="Ada">Next point.</p>')
+        txt = exporter.to_txt(html, speakers=True).decode("utf-8-sig")
+        self.assertIn("Speaker 1 Hello there.", txt)
+        self.assertIn("Ada Next point.", txt)
+        self.assertNotIn("[00:04]", txt)
+        both = exporter.to_txt(html, timestamps=True, speakers=True).decode("utf-8-sig")
+        self.assertIn("Speaker 1 [00:04] Hello there.", both)
+        plain = exporter.to_txt(html, timestamps=True).decode("utf-8-sig")
+        self.assertIn("[00:04] Hello there.", plain)
+        self.assertNotIn("Speaker 1", plain)
+        for build, magic in ((exporter.to_docx, b"PK"), (exporter.to_pdf, b"%PDF")):
+            self.assertTrue(build(html, timestamps=True, speakers=True).startswith(magic))
+        # The HTTP export route forwards speakers=1.
+        pid = self.make()
+        url = f"/api/projects/{pid}/versions/1"
+        self.web.put(url, headers=HEAD, json={"html": html})
+        r = self.web.get(f"{url}/export?format=txt&speakers=1", headers=HEAD)
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("Ada Next point.", r.data.decode("utf-8-sig"))
+
+    def test_project_eta_and_processed(self):
+        pid = self.make()
+        store.update(pid, status="transcribing", progress=50, duration=100.0, message="Transcribing…")
+        job = transcriber.Job(pid, "standard")
+        job.segments = [{"start": 0, "end": 20, "text": "Hi."}]
+        job.started = time.time() - 5
+        transcriber.jobs[pid] = job
+        try:
+            reply = self.web.get(f"/api/projects/{pid}?since=1", headers=HEAD).json
+            old = self.web.get(f"/api/projects/{pid}?since=0", headers=HEAD).json
+        finally:
+            transcriber.jobs.pop(pid, None)
+        self.assertEqual(reply["segments"], [])
+        self.assertEqual(reply["project"]["processed"], 20.0)
+        self.assertAlmostEqual(reply["project"]["eta"], 20.0, delta=1.5)
+        self.assertEqual(old["segments"], [{"start": 0, "end": 20, "text": "Hi."}])
+        # A queued job with no timing yet never reports a negative or zero ETA.
+        transcriber.jobs[pid] = transcriber.Job(pid, "standard")
+        try:
+            waiting = self.web.get(f"/api/projects/{pid}", headers=HEAD).json["project"]
+        finally:
+            transcriber.jobs.pop(pid, None)
+        self.assertNotIn("eta", waiting)
+
     def test_bundled_model_failure_is_not_masked_by_download(self):
         from unittest import mock
         folder = Path(tempfile.mkdtemp())

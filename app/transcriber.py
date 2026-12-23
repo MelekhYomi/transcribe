@@ -58,6 +58,7 @@ class Job:
         self.segments, self.cancelled = [], False
         self.running = threading.Event()
         self.running.set()
+        self.started = None  # when the speech loop begins, for the time-left estimate
 
 
 jobs = {}
@@ -137,6 +138,7 @@ def _run(job):
         word_timestamps=True,
     )
     store.update(pid, duration=info.duration, message="Transcribing…")
+    job.started = time.time()
     for seg in segments:
         job.segments.append({
             "start": seg.start,

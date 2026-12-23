@@ -105,8 +105,19 @@ def project(pid):
     meta = store.get(pid)
     job = transcriber.jobs.get(pid)
     since = request.args.get("since", 0, type=int)
-    live = list(job.segments[since:]) if job else []
-    return jsonify(project=meta, segments=live)
+    segments = list(job.segments) if job else []
+    live = segments[max(0, since):]
+    view = dict(meta)
+    # Estimated time left, from how much audio has been transcribed since the job started.
+    if job is not None and segments and getattr(job, "started", None) and meta.get("duration"):
+        processed = float(segments[-1]["end"])
+        elapsed = time.time() - job.started
+        view["processed"] = min(processed, meta["duration"])
+        if meta.get("status") == "transcribing" and processed > 0 and elapsed > 0.5:
+            rate = processed / elapsed
+            if rate > 0:
+                view["eta"] = max(0.0, (meta["duration"] - processed) / rate)
+    return jsonify(project=view, segments=live)
 
 
 @app.delete("/api/projects/<pid>")
@@ -227,7 +238,7 @@ def export(pid, number):
     build, mime = exporter.FORMATS[kind]
     data = store.version(pid, number)
     source = data["original"] if request.args.get("original") == "1" else data["html"]
-    content = build(source, request.args.get("timestamps") == "1")
+    content = build(source, request.args.get("timestamps") == "1", request.args.get("speakers") == "1")
     name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", request.args.get("name") or meta["name"])[:120]
     import io
     return send_file(io.BytesIO(content), mimetype=mime, as_attachment=True,
