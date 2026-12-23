@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Search transcripts — mockup</title>
+<link rel="stylesheet" href="../../app/static/style.css">
+<link rel="stylesheet" href="mockup.css">
+</head>
+<body>
+<nav aria-label="Main">
+  <div class="brand">Transcribe</div>
+  <a href="#">New transcription</a>
+  <a href="#">My transcripts</a>
+  <a href="#" aria-current="page">Search transcripts</a>
+  <a href="#">AI Notes</a>
+  <a href="#">Settings</a>
+  <div class="nav-note">Works offline</div>
+</nav>
+<main id="view">
+  <h1>Search transcripts</h1>
+
+  <section class="card narrow">
+    <label>Search all transcripts
+      <input id="searchq" value="confirm" aria-label="Search">
+    </label>
+    <p class="muted" style="margin: 0; font-size: 13px;">3 matches in 2 transcripts</p>
+  </section>
+
+  <div id="searchresults">
+    <section class="card search-group">
+      <h2>Staff meeting</h2>
+      <div class="card search-version">
+        <h3>Version 1 (standard)</h3>
+        <div class="card item search-hit">
+          <div class="snippet">Each team lead should <mark>confirm</mark> their list of participants by Friday.</div>
+          <div class="row">
+            <span class="muted">Paragraph 4</span>
+            <a class="button" href="#">Open in editor</a>
+          </div>
+        </div>
+        <div class="card item search-hit">
+          <div class="snippet">Please <mark>confirm</mark> the training schedule before the end of the week.</div>
+          <div class="row">
+            <span class="muted">Paragraph 7</span>
+            <a class="button" href="#">Open in editor</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card search-group">
+      <h2>Interview recording</h2>
+      <div class="card search-version">
+        <h3>Version 1 (standard)</h3>
+        <div class="card item search-hit">
+          <div class="snippet">She <mark>confirmed</mark> the figures were correct before the report was sent.</div>
+          <div class="row">
+            <span class="muted">Paragraph 2</span>
+            <a class="button" href="#">Open in editor</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+</body>
+</html>

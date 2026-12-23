@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My transcripts — mockup</title>
+<link rel="stylesheet" href="../../app/static/style.css">
+<link rel="stylesheet" href="mockup.css">
+</head>
+<body>
+<nav aria-label="Main">
+  <div class="brand">Transcribe</div>
+  <a href="#">New transcription</a>
+  <a href="#" aria-current="page">My transcripts</a>
+  <a href="#">Search transcripts</a>
+  <a href="#">AI Notes</a>
+  <a href="#">Settings</a>
+  <div class="nav-note">Works offline</div>
+</nav>
+<main id="view">
+  <h1>My transcripts</h1>
+
+  <div class="row spread bulk-row">
+    <span class="muted">2 selected</span>
+    <button class="button primary" type="button">Re-run selected</button>
+  </div>
+
+  <div class="library-list">
+    <div class="card item is-selected">
+      <input type="checkbox" checked aria-label="Select Staff meeting.mp3">
+      <a href="#">Staff meeting.mp3</a>
+      <div class="row">
+        <span class="tag">Ready</span>
+        <span class="muted">42:10 · 17/12/2026</span>
+        <button class="button" type="button">Re-run</button>
+        <button class="button danger" type="button">Delete</button>
+      </div>
+    </div>
+
+    <div class="card item is-selected">
+      <input type="checkbox" checked aria-label="Select Interview recording.m4a">
+      <a href="#">Interview recording.m4a</a>
+      <div class="row">
+        <span class="tag">Ready</span>
+        <span class="muted">18:32 · 16/12/2026</span>
+        <button class="button" type="button">Re-run</button>
+        <button class="button danger" type="button">Delete</button>
+      </div>
+    </div>
+
+    <div class="card item">
+      <input type="checkbox" aria-label="Select Training session.mp3">
+      <a href="#">Training session.mp3</a>
+      <div class="row">
+        <span class="tag live"><span class="dot"></span>Transcribing · 62%</span>
+        <span class="muted">26:08 · 19/12/2026</span>
+        <button class="button danger" type="button">Delete</button>
+      </div>
+    </div>
+
+    <div class="card item">
+      <input type="checkbox" aria-label="Select Sunday service.m4a">
+      <a href="#">Sunday service.m4a</a>
+      <div class="row">
+        <span class="tag bad">Failed</span>
+        <span class="muted">1:02:44 · 14/12/2026</span>
+        <button class="button" type="button">Re-run</button>
+        <button class="button danger" type="button">Delete</button>
+      </div>
+    </div>
+  </div>
+
+  <p class="muted" style="font-size: 13px; margin: 0;">Tick transcripts to re-run them in bulk.</p>
+</main>
+</body>
+</html>

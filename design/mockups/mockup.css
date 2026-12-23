@@ -1,0 +1,47 @@
+/* Extra layout used by the new design mockups (AI Notes, My transcripts, Search).
+   These are proposed additions on top of app/static/style.css; port them into
+   the app stylesheet if the mockups are approved. */
+
+/* Static capture: keep the screenshot still. */
+#view > *, #notescontent > .card { animation: none !important; }
+button, .button { transition: none; }
+
+/* Sidebar note shown in the reference screens */
+.nav-note { padding: 12px; color: #84A6A2; font-size: 13px; }
+
+/* --- AI Notes --- */
+.notes-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
+.notes-version { display: flex; align-items: center; gap: 10px; color: #4B5866; font-size: 14px; }
+.notes-grid { display: grid; grid-template-columns: 1.08fr .92fr; gap: 16px; align-items: stretch; }
+.notes-grid > .card { height: 100%; }
+.overview-text { margin: 0; line-height: 1.65; }
+#notescontent .item { padding: 10px 2px 2px; border-top: 1px solid #E8EEEE; align-items: flex-start; gap: 8px; }
+#notescontent .item > span:first-child { flex: 1 1 200px; line-height: 1.45; }
+#notescontent .card { box-shadow: 0 1px 2px rgba(16, 42, 44, .04); }
+
+/* --- My transcripts --- */
+.library-list { display: flex; flex-direction: column; gap: 10px; }
+.library-list .item { justify-content: flex-start; gap: 12px; padding: 13px 16px; }
+.library-list .item > a { flex: 1 1 200px; }
+.library-list .item > .row { margin-left: auto; gap: 8px; }
+.library-list .item .muted { font-size: 13px; }
+.library-list input[type=checkbox] { width: 16px; height: 16px; accent-color: #0F6E63; margin: 0; }
+.tag.bad { background: #FBE5E5; color: #A32D2D; }
+.tag.live { background: #E3F1EF; color: #0F6E63; }
+.tag.live .dot { width: 7px; height: 7px; margin-right: 2px; display: inline-block; }
+.bulk-row { padding: 4px 2px; }
+.bulk-row .muted { font-weight: 600; color: #0F6E63; }
+
+/* --- Search --- */
+#searchresults { display: flex; flex-direction: column; gap: 16px; }
+.search-group h2 { font-size: 19px; }
+.search-version { background: #FAFBFB; }
+.search-version h3 { margin: 0; font-size: 13px; font-weight: 700; color: #0F6E63; text-transform: uppercase; letter-spacing: .05em; }
+.search-hit.item { flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 10px; background: #fff; }
+.search-hit .snippet { line-height: 1.6; overflow-wrap: anywhere; }
+.search-hit .row { justify-content: space-between; align-items: center; }
+.search-hit .muted { font-size: 13px; }
+.search-hit:hover { box-shadow: none; transform: none; }
+
+/* Light border around the results column width, matching the reference screens */
+main > * { max-width: none; }

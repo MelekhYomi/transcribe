@@ -286,6 +286,10 @@ progress.is-active::-webkit-progress-value { background-image: linear-gradient(9
 .toast.out { animation: slideOut .24s ease-in both; }
 [data-theme="dark"] .toast { background: #1e293b; }
 
+/* Search hit highlight (used by Search transcripts results) */
+mark { background: #FDF3D8; color: inherit; border-radius: 3px; padding: 0 2px; }
+[data-theme="dark"] mark { background: #713f12; color: #fde68a; }
+
 /* Dark theme tweaks for motion polish */
 [data-theme="dark"] nav a:hover { background: rgba(255, 255, 255, .08); color: #fff; }
 [data-theme="dark"] .drop:hover { border-color: #22d3ee; box-shadow: 0 12px 32px rgba(34, 211, 238, .12); }
